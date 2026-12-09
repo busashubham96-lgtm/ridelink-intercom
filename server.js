@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 const rooms = new Map();
 const tripRooms = new Map();
 const placeCache = new Map();
+const routeCache = new Map();
 let geocodeQueue = Promise.resolve();
 let lastGeocodeRequestAt = 0;
 const server = createServer((req, res) => {
@@ -24,8 +25,35 @@ const server = createServer((req, res) => {
     });
     return;
   }
-  if (requestUrl.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
-  if (requestUrl.pathname === '/updates/latest.json') {
+  if (requestUrl.pathname === '/places/route') {
+    const fromLat = Number(requestUrl.searchParams.get('fromLat'));
+    const fromLon = Number(requestUrl.searchParams.get('fromLon'));
+    const toLat = Number(requestUrl.searchParams.get('toLat'));
+    const toLon = Number(requestUrl.searchParams.get('toLon'));
+    const validCoordinate = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    if (!validCoordinate(fromLat, fromLon) || !validCoordinate(toLat, toLon)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ error: 'Valid start and destination coordinates are required' })); return;
+    }
+    const cacheKey = [fromLat, fromLon, toLat, toLon].map(value => value.toFixed(5)).join(',');
+    const cached = routeCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=1800' });
+      res.end(JSON.stringify(cached.route)); return;
+    }
+    fetchDrivingRoute(fromLat, fromLon, toLat, toLon).then(route => {
+      routeCache.set(cacheKey, { route, expiresAt: Date.now() + 30 * 60 * 1000 });
+      if (routeCache.size > 200) routeCache.delete(routeCache.keys().next().value);
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=1800' });
+      res.end(JSON.stringify(route));
+    }).catch(error => {
+      console.error('Driving route lookup failed:', error?.message || error);
+      if (!res.headersSent) { res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify({ error: error?.message || 'Driving route service is temporarily unavailable' })); }
+    });
+    return;
+  }
+  if (req.url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
+  if (req.url?.split('?')[0] === '/updates/latest.json') {
     const versionCode = Number.parseInt(process.env.WINGMAN_UPDATE_VERSION_CODE || '0', 10);
     const versionName = process.env.WINGMAN_UPDATE_VERSION_NAME || '';
     const apkUrl = process.env.WINGMAN_UPDATE_APK_URL || '';
@@ -48,13 +76,25 @@ function searchNominatim(query) {
     const target = new URL('https://nominatim.openstreetmap.org/search');
     target.searchParams.set('q', query); target.searchParams.set('format', 'jsonv2');
     target.searchParams.set('limit', '6'); target.searchParams.set('addressdetails', '1');
-    const response = await fetch(target, { headers: { 'Accept': 'application/json', 'User-Agent': 'WINGMAN/0.6.1 (Android trip planner; https://github.com/busashubham96-lgtm/ridelink-intercom)' }, signal: AbortSignal.timeout(15000) });
+    const response = await fetch(target, { headers: { 'Accept': 'application/json', 'User-Agent': 'WINGMAN/0.6.2 (Android trip planner; https://github.com/busashubham96-lgtm/ridelink-intercom)' }, signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error('Nominatim HTTP ' + response.status);
     const payload = await response.json();
     return Array.isArray(payload) ? payload.map(item => ({ display_name: item.display_name, lat: item.lat, lon: item.lon })).filter(item => item.display_name && item.lat && item.lon) : [];
   });
   geocodeQueue = task.catch(() => {}); return task;
 }
+
+async function fetchDrivingRoute(fromLat, fromLon, toLat, toLon) {
+  const target = new URL('https://router.project-osrm.org/route/v1/driving/' + fromLon + ',' + fromLat + ';' + toLon + ',' + toLat);
+  target.searchParams.set('overview', 'false'); target.searchParams.set('alternatives', 'false'); target.searchParams.set('steps', 'false');
+  const response = await fetch(target, { headers: { 'Accept': 'application/json', 'User-Agent': 'WINGMAN/0.6.2 (Android trip planner; https://github.com/busashubham96-lgtm/ridelink-intercom)' }, signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error('Road router returned HTTP ' + response.status);
+  const payload = await response.json();
+  const route = payload?.code === 'Ok' ? payload.routes?.[0] : null;
+  if (!route || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) throw new Error(payload?.code === 'NoRoute' ? 'No driving route found between the selected places' : 'No driving route was returned');
+  return { distanceKm: route.distance / 1000, durationSeconds: Math.round(route.duration) };
+}
+
 const wss = new WebSocketServer({ server, maxPayload: 256 * 1024 });
 function send(ws, data) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); }
 function cleanName(value) { if (typeof value !== 'string') return 'Rider'; const name = value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24); return name || 'Rider'; }
@@ -76,8 +116,8 @@ wss.on('connection', (ws) => {
       if (msg.type !== 'join' || typeof msg.room !== 'string' || !/^[A-Z0-9]{6,12}$/.test(msg.room)) { send(ws, { type: 'error', message: 'Use a 6–12 character room code' }); ws.close(1008); return; }
       const peers = rooms.get(msg.room) || new Set(); if (peers.size >= 2) { send(ws, { type: 'full' }); ws.close(1008); return; }
       roomCode = msg.room; ws.riderName = cleanName(msg.name); const existingPeer = peers.size === 1 ? [...peers][0] : null;
-      if (existingPeer) send(existingPeer, { type: 'peer_joined', partnerName: ws.riderName }); peers.add(ws); rooms.set(roomCode, peers);
-      send(ws, { type: 'joined', partnerName: existingPeer?.riderName || '' }); return;
+      if (existingPeer) send(existingPeer, { type: 'peer_joined', partnerName: ws.riderName });
+      peers.add(ws); rooms.set(roomCode, peers); send(ws, { type: 'joined', partnerName: existingPeer?.riderName || '' }); return;
     }
     if (!['offer', 'answer', 'ice'].includes(msg.type)) return;
     const peers = rooms.get(roomCode); if (peers) for (const peer of peers) if (peer !== ws) send(peer, msg);
