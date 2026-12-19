@@ -1,0 +1,202 @@
+ Wingman-Web<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d0a">
+<title>Wingman Intercom</title>
+<style>
+:root{color-scheme:dark;--bg:#080d0a;--panel:#121a15;--line:#26352b;--green:#a3ff42;--muted:#9aa69d;--white:#f4f8f4;--red:#ff6565}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1b2a1c 0%,var(--bg) 58%);color:var(--white);font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100svh}
+main{width:min(100%,480px);margin:auto;padding:calc(20px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));min-height:100svh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:34px}.brand{display:flex;align-items:center;gap:10px;font-weight:850;letter-spacing:2px}.mark{width:36px;height:36px;border-radius:11px;background:var(--green);color:#101810;display:grid;place-items:center;font-size:20px}.tag{font-size:10px;letter-spacing:1.2px;color:var(--green);border:1px solid #47652d;border-radius:99px;padding:7px 10px}
+h1{font-size:27px;letter-spacing:1px;text-align:center;margin:0 0 6px}.sub{text-align:center;color:var(--muted);font-size:11px;letter-spacing:1.6px;margin:0 0 28px}
+.card{background:linear-gradient(145deg,#17211a,#101712);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px}.label{font-size:11px;color:var(--muted);letter-spacing:1.3px;font-weight:700}.row{display:flex;gap:10px}.row>*{min-width:0;flex:1}
+input{width:100%;background:#080e0a;border:1px solid #344238;border-radius:12px;padding:15px;color:white;font-size:16px;outline:none;margin-top:8px;text-transform:uppercase}input:focus{border-color:var(--green)}
+button{border:0;border-radius:13px;padding:15px 16px;font-weight:800;font-size:14px;letter-spacing:.5px;cursor:pointer}
+.primary{background:var(--green);color:#101810;width:100%;min-height:62px;font-size:16px}.secondary{background:#202c23;color:var(--white);border:1px solid #344238;width:100%;margin-top:10px}.danger{background:#321b1b;color:#ffb4b4;border:1px solid #613333;width:100%;margin-top:10px}
+button:disabled{opacity:.45;cursor:not-allowed}.room-code{font-size:30px;letter-spacing:7px;font-weight:850;text-align:center;margin:10px 0 2px}
+.status{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px;margin-top:12px}.dot{width:9px;height:9px;border-radius:50%;background:#6e7b71;flex:none}.dot.good{background:var(--green);box-shadow:0 0 12px #a3ff4270}.dot.bad{background:var(--red)}
+.center{text-align:center}.hidden{display:none!important}.mic-ring{width:142px;height:142px;border:1px solid #45613a;border-radius:50%;display:grid;place-items:center;margin:20px auto;background:radial-gradient(circle,#263d25,#111a13 70%)}.mic-ring.active{box-shadow:0 0 0 9px #a3ff4210,0 0 38px #a3ff4230;border-color:var(--green)}.mic-icon{font-size:48px;color:var(--green)}
+.partner{font-size:18px;font-weight:700;margin-top:5px}.hint{font-size:12px;color:var(--muted);line-height:1.5;text-align:center;margin:16px 8px 0}.footer{margin-top:auto;padding-top:26px;text-align:center;color:#68766c;font-size:10px;letter-spacing:1px}
+#message{min-height:20px;text-align:center;color:var(--muted);font-size:12px;margin:10px 0}#message.error{color:#ff8585}#message.ok{color:var(--green)}
+.small{font-size:11px;color:var(--muted);line-height:1.5}.copy{background:transparent;color:var(--green);padding:8px;font-size:12px;width:100%}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><div class="mark">⌁</div> WINGMAN</div><div class="tag">WEB INTERCOM</div></header>
+<section id="home">
+<h1>RIDE CONNECTED</h1><p class="sub">PRIVATE VOICE · TWO RIDERS · ANY DISTANCE</p>
+<div class="card">
+  <div class="label">YOUR RIDER NAME</div>
+  <input id="name" maxlength="24" placeholder="Rider" autocomplete="nickname" autocapitalize="words">
+</div>
+<div class="card">
+  <div class="label">START A NEW ROOM</div>
+  <p class="small">Create a fresh room code and share it with your riding partner.</p>
+  <button class="primary" id="create">CREATE ROOM</button>
+</div>
+<div class="card">
+  <div class="label">JOIN YOUR RIDING PARTNER</div>
+  <input id="roomInput" maxlength="12" placeholder="ENTER ROOM CODE" autocapitalize="characters" autocomplete="off">
+  <button class="secondary" id="join">JOIN ROOM</button>
+</div>
+<div id="message" role="status"></div>
+<p class="hint">Connect your Bluetooth helmet headset to Android before starting. Chrome will request microphone access when you enter a room.</p>
+</section>
+
+<section id="call" class="hidden">
+  <h1 id="callTitle">ROOM CREATED</h1><p class="sub">KEEP THIS PAGE OPEN WHILE RIDING</p>
+  <div class="card center">
+    <div class="label">YOUR ROOM CODE</div>
+    <div class="room-code" id="roomCode">------</div>
+    <button class="copy" id="copy">COPY ROOM CODE</button>
+    <div class="status" style="justify-content:center"><span class="dot good" id="signalDot"></span><span id="signalText">Connecting to signalling…</span></div>
+  </div>
+  <div class="card center">
+    <div class="label">INTERCOM STATUS</div>
+    <div class="mic-ring" id="micRing"><div class="mic-icon">🎙</div></div>
+    <div class="partner" id="partner">Waiting for your partner</div>
+    <div class="status" style="justify-content:center"><span class="dot" id="voiceDot"></span><span id="voiceText">Voice connection not established</span></div>
+  </div>
+  <button class="primary" id="start" disabled>START INTERCOM</button>
+  <button class="secondary" id="mute" disabled>MUTE MICROPHONE</button>
+  <button class="danger" id="leave">LEAVE ROOM</button>
+  <p class="hint">For best results, keep Chrome in the foreground. Screen-off and background audio behaviour depends on your Android version and device power management.</p>
+</section>
+<div class="footer">WINGMAN · RIDE TOGETHER</div>
+</main>
+<script>
+(() => {
+'use strict';
+const SIGNAL_URL = 'wss://wingman-signaling.onrender.com';
+const ICE_SERVERS = [
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun.cloudflare.com:3478'}
+];
+const $ = id => document.getElementById(id);
+let ws=null, pc=null, localStream=null, myPeerId=null, partnerPeerId=null;
+let room='', connected=false, muted=false, makingOffer=false, pendingIce=[];
+let reconnectTimer=null, intentionalLeave=false, remoteAudio=null, pendingOffer=null;
+
+function message(text,kind=''){ $('message').textContent=text; $('message').className=kind; }
+function setSignal(ok,text){$('signalDot').className='dot '+(ok?'good':'bad');$('signalText').textContent=text;}
+function setVoice(ok,text){$('voiceDot').className='dot '+(ok?'good':'');$('voiceText').textContent=text;$('micRing').classList.toggle('active',ok);}
+function showCall(){ $('home').classList.add('hidden');$('call').classList.remove('hidden');$('roomCode').textContent=room; }
+function randomCode(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let out='';for(let i=0;i<8;i++)out+=chars[Math.floor(Math.random()*chars.length)];return out;}
+function cleanName(){return ($('name').value.trim().replace(/[\\u0000-\\u001f\\u007f]/g,'').slice(0,24)||'Rider');}
+function send(data){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(data));}
+function cleanupPeer(){pendingOffer=null;if(pc){pc.onicecandidate=null;pc.ontrack=null;pc.onconnectionstatechange=null;pc.close();pc=null;}pendingIce=[];partnerPeerId=null;connected=false;$('start').disabled=true;$('mute').disabled=true;setVoice(false,'Voice connection not established');$('partner').textContent='Waiting for your partner';}
+function stopAll(){
+  intentionalLeave=true;clearTimeout(reconnectTimer);
+  cleanupPeer();
+  if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+  if(ws){try{ws.close();}catch{}ws=null;}
+  $('call').classList.add('hidden');$('home').classList.remove('hidden');
+  $('start').textContent='START INTERCOM';$('mute').textContent='MUTE MICROPHONE';muted=false;
+  setSignal(false,'Not connected');
+}
+function makePeer(peerId,peerName='Rider'){
+  if(pc)return;
+  partnerPeerId=peerId;
+  $('partner').textContent=peerName||'Riding partner';
+  pc=new RTCPeerConnection({iceServers:ICE_SERVERS});
+  if(localStream)localStream.getTracks().forEach(track=>pc.addTrack(track,localStream));
+  pc.onicecandidate=e=>{if(e.candidate)send({type:'ice',to:partnerPeerId,candidate:e.candidate});};
+  pc.ontrack=e=>{
+    if(!remoteAudio){remoteAudio=new Audio();remoteAudio.autoplay=true;remoteAudio.playsInline=true;}
+    const stream=e.streams&&e.streams[0];
+    if(stream)remoteAudio.srcObject=stream;
+    remoteAudio.play().catch(()=>{$('voiceText').textContent='Tap START INTERCOM to enable audio playback';});
+  };
+  pc.onconnectionstatechange=()=>{
+    const state=pc?.connectionState;
+    if(state==='connected'){connected=true;$('start').disabled=true;$('start').textContent='INTERCOM CONNECTED';$('mute').disabled=false;setVoice(true,'Voice connected · Live');}
+    else if(state==='failed'){setVoice(false,'Connection failed · Try leaving and rejoining');$('start').disabled=false;$('start').textContent='RETRY INTERCOM';}
+    else if(state==='disconnected'){setVoice(false,'Connection interrupted · Reconnecting');}
+    else if(state==='connecting'){setVoice(false,'Establishing voice connection…');}
+  };
+  return pc;
+}
+async function flushIce(){if(!pc||!pc.remoteDescription)return;for(const c of pendingIce.splice(0)){try{await pc.addIceCandidate(c);}catch(e){console.warn('ICE candidate skipped',e);}}}
+async function startOffer(peer){
+  if(!pc||makingOffer)return;
+  try{makingOffer=true;const offer=await pc.createOffer();await pc.setLocalDescription(offer);send({type:'offer',to:peer,sdp:pc.localDescription});}
+  catch(e){console.error(e);setVoice(false,'Could not start voice negotiation');}
+  finally{makingOffer=false;}
+}
+async function answerOffer(data){
+  try{await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));await flushIce();const answer=await pc.createAnswer();await pc.setLocalDescription(answer);send({type:'answer',to:data.from,sdp:pc.localDescription});}
+  catch(e){console.error(e);setVoice(false,'Could not answer voice call');}
+}
+async function handleSignal(data){
+  if(data.type==='error'||data.type==='full'){setSignal(false,data.message||'Room is full');message(data.message||'Room is full','error');return;}
+  if(data.type==='joined'){
+    myPeerId=data.peerId;setSignal(true,'Signalling connected');
+    const peers=data.peers||[];
+    if(peers.length>1){message('This web intercom supports two riders per room.','error');stopAll();return;}
+    if(peers.length===1){const peer=peers[0];makePeer(peer.peerId,peer.name);window.__wingmanShouldOffer=true;$('partner').textContent=peer.name||'Riding partner';$('start').disabled=false;}
+    else {$('partner').textContent='Waiting for your partner';}
+    return;
+  }
+  if(data.type==='peer_joined'){
+    if(partnerPeerId&&partnerPeerId!==data.peerId){message('Room already has two riders.','error');return;}
+    makePeer(data.peerId,data.partnerName);window.__wingmanShouldOffer=false;$('start').disabled=false;
+    return;
+  }
+  if(data.type==='offer'){
+    makePeer(data.from,data.fromName);
+    if(!localStream){pendingOffer=data;message('Your partner is calling. Tap START INTERCOM to enable your microphone.');$('start').disabled=false;return;}
+    await answerOffer(data);
+    return;
+  }
+  if(data.type==='answer'&&pc){
+    try{await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));await flushIce();}
+    catch(e){console.error(e);}
+    return;
+  }
+  if(data.type==='ice'&&pc&&data.candidate){
+    try{if(pc.remoteDescription)await pc.addIceCandidate(new RTCIceCandidate(data.candidate));else pendingIce.push(data.candidate);}catch(e){console.warn(e);}
+    return;
+  }
+  if(data.type==='peer_left'){cleanupPeer();message('Your riding partner left the room.');}
+}
+function connectRoom(code){
+  room=code;intentionalLeave=false;showCall();$('roomCode').textContent=room;
+  $('callTitle').textContent='ROOM READY';setSignal(false,'Connecting to Render signalling…');
+  ws=new WebSocket(SIGNAL_URL);
+  ws.onopen=()=>{setSignal(true,'Signalling connected');send({type:'join',room,name:cleanName()});};
+  ws.onmessage=async event=>{try{await handleSignal(JSON.parse(event.data));}catch(e){console.error(e);message('A signalling message could not be processed.','error');}};
+  ws.onerror=()=>{setSignal(false,'Signalling connection error');message('Could not reach the signalling server.','error');};
+  ws.onclose=()=>{setSignal(false,'Signalling disconnected');if(!intentionalLeave){message('Signalling disconnected. Leave and rejoin when the server is available.','error');}};
+}
+async function startIntercom(){
+  if(!ws||ws.readyState!==WebSocket.OPEN){message('Signalling is not connected yet.','error');return;}
+  if(!partnerPeerId){message('Waiting for your partner to join first.','error');return;}
+  $('start').disabled=true;$('start').textContent='REQUESTING MICROPHONE…';
+  try{
+    if(!localStream)localStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
+    makePeer(partnerPeerId);
+    if(pc.getSenders().length===0)localStream.getTracks().forEach(track=>pc.addTrack(track,localStream));
+    if(pendingOffer){const offer=pendingOffer;pendingOffer=null;await answerOffer(offer);$('start').textContent='CONNECTING…';return;}
+    const peer=partnerPeerId;
+    // The room's first member waits. The second member initiates the offer.
+    // Existing member receives peer_joined and does not offer.
+    if(!myPeerId){throw new Error('Room identity is not ready yet');}
+    // A peer with no remote description is the new joiner only when it received the peers list.
+    if(pc.signalingState==='stable' && window.__wingmanShouldOffer){await startOffer(peer);window.__wingmanShouldOffer=false;}
+    $('start').textContent='CONNECTING…';
+  }catch(e){console.error(e);$('start').disabled=false;$('start').textContent='RETRY INTERCOM';message(e.name==='NotAllowedError'?'Microphone permission denied. Allow microphone access in Chrome.':(e.message||'Could not start microphone.'),'error');}
+}
+$('create').onclick=()=>{if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){message('Open this page using HTTPS in Chrome.','error');return;}message('');connectRoom(randomCode());};
+$('join').onclick=()=>{const code=$('roomInput').value.trim().toUpperCase();if(!/^[A-Z0-9]{6,12}$/.test(code)){message('Enter a valid 6–12 character room code.','error');return;}if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){message('Open this page using HTTPS in Chrome.','error');return;}message('');connectRoom(code);};
+$('start').onclick=startIntercom;
+$('mute').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('mute').textContent=muted?'UNMUTE MICROPHONE':'MUTE MICROPHONE';};
+$('leave').onclick=stopAll;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(room);$('copy').textContent='COPIED';setTimeout(()=>$('copy').textContent='COPY ROOM CODE',1500);}catch{$('copy').textContent='SELECT CODE TO COPY';}};
+$('roomInput').addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');});
+})();
+</script>
+</body>
+</html>
